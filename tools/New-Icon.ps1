@@ -1,29 +1,90 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+
+function Fill-RoundedRectangle(
+    [System.Drawing.Graphics]$graphics, [System.Drawing.Brush]$brush,
+    [single]$x, [single]$y, [single]$width, [single]$height, [single]$radius
+) {
+    $diameter = 2 * $radius
+    $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    try {
+        $path.AddArc($x, $y, $diameter, $diameter, 180, 90)
+        $path.AddArc($x + $width - $diameter, $y, $diameter, $diameter, 270, 90)
+        $path.AddArc($x + $width - $diameter, $y + $height - $diameter, $diameter, $diameter, 0, 90)
+        $path.AddArc($x, $y + $height - $diameter, $diameter, $diameter, 90, 90)
+        $path.CloseFigure()
+        $graphics.FillPath($brush, $path)
+    } finally { $path.Dispose() }
+}
+
+function Draw-Folder(
+    [System.Drawing.Graphics]$graphics, [System.Drawing.Brush]$brush, [single]$dx, [single]$dy
+) {
+    Fill-RoundedRectangle $graphics $brush (20 + $dx) (42 + $dy) 80 52 4
+    Fill-RoundedRectangle $graphics $brush (20 + $dx) (34 + $dy) 30 16 4
+    $tabSlope = @(
+        [System.Drawing.PointF]::new(46 + $dx, 34 + $dy),
+        [System.Drawing.PointF]::new(48 + $dx, 34 + $dy),
+        [System.Drawing.PointF]::new(56 + $dx, 42 + $dy),
+        [System.Drawing.PointF]::new(46 + $dx, 42 + $dy)
+    )
+    $graphics.FillPolygon($brush, [System.Drawing.PointF[]]$tabSlope)
+}
+
 $iconPath = Join-Path $PSScriptRoot '..\src\OneFolderOneZip.App\Assets\App.ico'
 [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($iconPath)) | Out-Null
 $images = @()
-foreach ($size in @(16, 32, 48, 64, 128, 256)) {
-    $bitmap = New-Object System.Drawing.Bitmap($size, $size)
-    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $graphics.ScaleTransform($size / 64.0, $size / 64.0)
-    $graphics.Clear([System.Drawing.Color]::Transparent)
-    $folderBack = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#EFB84D'))
-    $folderFront = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#FFCF69'))
-    $zipBrush = New-Object System.Drawing.SolidBrush([System.Drawing.ColorTranslator]::FromHtml('#2468D8'))
-    $zipPen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, 2.8)
-    $points = [System.Drawing.PointF[]]@((New-Object System.Drawing.PointF(4,18)),(New-Object System.Drawing.PointF(23,18)),(New-Object System.Drawing.PointF(29,24)),(New-Object System.Drawing.PointF(60,24)),(New-Object System.Drawing.PointF(60,56)),(New-Object System.Drawing.PointF(4,56)))
-    $graphics.FillPolygon($folderBack, $points)
-    $graphics.FillRectangle($folderFront, 4, 30, 56, 26)
-    $graphics.FillRectangle($zipBrush, 36, 7, 21, 40)
-    $graphics.DrawLine($zipPen, 46, 10, 46, 32)
-    foreach ($y in @(15, 21, 27)) { $graphics.DrawLine($zipPen, 42, $y, 50, $y) }
-    $graphics.DrawRectangle($zipPen, 43, 34, 6, 7)
-    $memory = New-Object System.IO.MemoryStream
-    $bitmap.Save($memory, [System.Drawing.Imaging.ImageFormat]::Png)
-    $images += ,@{ Size=$size; Bytes=$memory.ToArray() }
-    $memory.Dispose(); $zipPen.Dispose(); $zipBrush.Dispose(); $folderFront.Dispose(); $folderBack.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
+$folderBack = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#2563EB'))
+$folderMiddle = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#60A5FA'))
+$folderFront = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#FBBF24'))
+$zipBrush = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#1E293B'))
+try {
+    foreach ($size in @(16, 20, 24, 32, 40, 48, 64, 128, 256)) {
+        $drawSize = $size * 4
+        $scale = $drawSize * 0.94 / 90
+        $supersampled = [System.Drawing.Bitmap]::new($drawSize, $drawSize, 'Format32bppPArgb')
+        $graphics = [System.Drawing.Graphics]::FromImage($supersampled)
+        $bitmap = [System.Drawing.Bitmap]::new($size, $size, 'Format32bppPArgb')
+        $downsampler = [System.Drawing.Graphics]::FromImage($bitmap)
+        $memory = [System.IO.MemoryStream]::new()
+        try {
+            $graphics.SmoothingMode = 'AntiAlias'
+            $graphics.TranslateTransform($drawSize / 2 - 55 * $scale, $drawSize / 2 - 58 * $scale)
+            $graphics.ScaleTransform($scale, $scale)
+            Draw-Folder $graphics $folderBack -10 -12
+            Draw-Folder $graphics $folderMiddle -5 -6
+            Draw-Folder $graphics $folderFront 0 0
+
+            if ($size -le 32) {
+                $graphics.FillRectangle($zipBrush, 58, 44, 4, 28)
+                Fill-RoundedRectangle $graphics $zipBrush 53 70 14 16 3
+            } else {
+                for ($i = 0; $i -lt 6; $i++) {
+                    $graphics.FillRectangle($zipBrush, (56 + 4 * ($i % 2)), (46 + 4 * $i), 4, 4)
+                }
+                Fill-RoundedRectangle $graphics $zipBrush 54 72 12 14 3
+                Fill-RoundedRectangle $graphics $folderFront 58 76 4 6 1
+            }
+
+            $downsampler.CompositingMode = 'SourceCopy'
+            $downsampler.InterpolationMode = 'HighQualityBicubic'
+            $downsampler.PixelOffsetMode = 'HighQuality'
+            $downsampler.DrawImage($supersampled, 0, 0, $size, $size)
+            $bitmap.Save($memory, [System.Drawing.Imaging.ImageFormat]::Png)
+            $images += ,@{ Size=$size; Bytes=$memory.ToArray() }
+        } finally {
+            $memory.Dispose()
+            $downsampler.Dispose()
+            $bitmap.Dispose()
+            $graphics.Dispose()
+            $supersampled.Dispose()
+        }
+    }
+} finally {
+    $zipBrush.Dispose()
+    $folderFront.Dispose()
+    $folderMiddle.Dispose()
+    $folderBack.Dispose()
 }
 $stream = [System.IO.File]::Create($iconPath)
 $writer = New-Object System.IO.BinaryWriter($stream)
